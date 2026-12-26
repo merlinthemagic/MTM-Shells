@@ -1,5 +1,5 @@
 <?php
-//� 2019 Martin Peter Madsen
+//� 2026 Martin Peter Madsen
 namespace MTM\Shells\Models\Shells\Bash;
 
 class Initialization extends Processing
@@ -12,7 +12,7 @@ class Initialization extends Processing
 	protected $_phpShPid=null;
 	protected $_phpShName=null;
 	protected $_basePipes=null;
-
+	
 	public function setSudo($bool)
 	{
 		$this->_useSudo	= $bool;
@@ -35,7 +35,7 @@ class Initialization extends Processing
 	{
 		if ($this->_isInit === false && $this->_initActive === false) {
 			$this->_initActive	= true;
-
+			
 			try {
 				
 				//set the prompt to a known value
@@ -65,7 +65,7 @@ class Initialization extends Processing
 						}
 					}
 				}
-
+				
 				//ssh connections will not inherit the terminal width of the parent.
 				$this->setTerminalSize(1000, 1000);
 				
@@ -85,7 +85,7 @@ class Initialization extends Processing
 					$procDatas	= explode("\n", $data);
 					
 					//index 1 is the bash prompt it self
-					//index 3 is the python spawn process
+					//index 3 is the python/script spawn process
 					//index 5 depends on if we launched using sudo
 					//	if $this->_useSudo === true then 5 is the sudo elevation of python
 					//	if $this->_useSudo === false then 5 is the php shell execution
@@ -115,14 +115,14 @@ class Initialization extends Processing
 							throw new \Exception("Failed to get process id");
 						}
 					}
-
+					
 					//TODO: check for inotifywait availabillity and use instead of polling
 					
 					//if a user is running sudo to get a root shell, we would not be able to kill the PID
 					//with the regular user if regular termination failed for some reason
 					//because the PID would belong to root
 					//we add a fail safe here, open a second process. If exit fails we kill the process
-
+					
 					//since this process may outlive the php session
 					//its important that we check that the PID has not been taken over by another process
 					$osTool		= \MTM\Utilities\Factories::getSoftware()->getOsTool();
@@ -133,7 +133,7 @@ class Initialization extends Processing
 						throw new \Exception("Missing Kill application", 1111);
 					} elseif ($psPath === false) {
 						throw new \Exception("Missing PS application", 1111);
-					} 
+					}
 					
 					$loopSleep	= 2;
 					$procPid	= getmypid();
@@ -175,12 +175,12 @@ class Initialization extends Processing
 						$strCmd		.= " sleep ".$loopSleep."s;";
 						$strCmd		.= " done;";
 					}
-
+					
 					//sleep another cycle, that way processes have a chance to shutdown normally
 					//we dont know if the timer is on 0 when the lock file is removed
 					//the FS factory seems to destroy the lock before he shell is down
 					$strCmd		.= " sleep ".$loopSleep."s ;";
-
+					
 					//check the PHP sub process we spawned is is still alive
 					$strCmd		.= " ".$killPath." -0 ".$this->_phpShPid." > /dev/null 2>&1;";
 					$strCmd		.= " [ \$(echo \$?) == 0 ] &&";
@@ -200,14 +200,14 @@ class Initialization extends Processing
 					$strCmd		.= " rm -rf \"".$this->getPipes()->getLock()->getDirectory()->getPathAsString()."\"; ";
 					
 					//debug log
-// 					$strCmd		.= " echo \"Guard process stepped in: ".$this->getPipes()->getLock()->getDirectory()->getName().": ".$this->getGuid()."\" >> ".MTM_FS_TEMP_PATH."mtm-shells.log";
-
+					// 					$strCmd		.= " echo \"Guard process stepped in: ".$this->getPipes()->getLock()->getDirectory()->getName().": ".$this->getGuid()."\" >> ".MTM_FS_TEMP_PATH."mtm-shells.log";
+					
 					//we dont want output
 					$strCmd		.= " ' & ) > /dev/null 2>&1;";
-
+					
 					$this->getCmd($strCmd)->get();
 				}
-
+				
 				//reset the output so we have a clean beginning
 				$this->getPipes()->resetStdOut();
 				
@@ -235,11 +235,12 @@ class Initialization extends Processing
 			
 			$osTool		= \MTM\Utilities\Factories::getSoftware()->getOsTool();
 			if ($osTool->getType() == "linux") {
-
+				
 				//get exe paths
 				$killPath		= $osTool->getExecutablePath("kill");
 				$bashPath		= $osTool->getExecutablePath("bash");
 				$pythonPath		= $osTool->getExecutablePath("python3"); //prefer python3
+				$scriptPath		= false; //only used when there is no python
 				
 				if ($killPath === false) {
 					throw new \Exception("Missing Kill application", 1111);
@@ -252,20 +253,29 @@ class Initialization extends Processing
 					
 					$pythonPath		= $osTool->getExecutablePath("python");
 					if ($pythonPath === false) {
-						throw new \Exception("Missing Python executable", 1111);
+						//no python at all, e.g. a minimal container image.
+						//script (util-linux) allocates the pty for bash just as well
+						$scriptPath		= $osTool->getExecutablePath("script");
+						if ($scriptPath === false) {
+							throw new \Exception("Missing Python or script executable", 1111);
+						}
 					}
 				}
 				
 				if ($this->_useSudo === true) {
 					$sudoTool		= \MTM\Utilities\Factories::getSoftware()->getSudoTool();
-					if ($sudoTool->isEnabled("python") === false) {
+					if ($scriptPath !== false) {
+						if ($sudoTool->isEnabled("script") === false) {
+							throw new \Exception("Cannot sudo script", 1111);
+						}
+					} elseif ($sudoTool->isEnabled("python") === false) {
 						throw new \Exception("Cannot sudo python", 1111);
 					}
 				}
-
+				
 				$fileFact	= \MTM\FS\Factories::getFiles();
 				$dirFact	= \MTM\FS\Factories::getDirectories();
-
+				
 				$height		= 1000;
 				$width		= 1000;
 				//need non temp, since temp are torn down too quickly on destroy
@@ -285,7 +295,7 @@ class Initialization extends Processing
 				$stdOut->create();
 				$stdErr->create();
 				$lock->create();
-
+				
 				//on RHEL 7 the xterm TERM will show a duplicate PS1 command that cannot be removed,
 				
 				//xterm-mono might work and help us with those pesky colors, need testing
@@ -310,29 +320,43 @@ class Initialization extends Processing
 				//because the sleep process that is holding stdIn open is not bound
 				//we need a way to tear it down when we exit
 				$strCmd			.= " SLEEP_PID=\$! ;";
-
+				
 				//are we going to spawn a root shell using sudo?
 				if ($this->_useSudo === true) {
 					$strCmd		.= " sudo";
 				}
 				
-				//setup python to spawn a new bash shell
-				$strCmd			.= " " . $pythonPath." -c";
-				$strCmd			.= " \"";
-				
-				//import the python os and pty packages
-				$strCmd				.= "import pty, os;";
-				
-				//set the height of the environment
-				$strCmd				.= " os.environ['LINES'] = '".$height."';";
-				
-				//set the width of the environment
-				$strCmd				.= " os.environ['COLUMNS'] = '".$width."';";
-									
-				//spawn bash as the new process
-				$strCmd				.= " pty.spawn(['" . $bashPath . "']);";
-
-				$strCmd			.= "\"";
+				if ($scriptPath !== false) {
+					
+					//no python: script spawns bash on a new pty.
+					//-q no banner, -f flush after each write, -c the command to run
+					//the output file is /dev/null, we read stdOut instead
+					$strCmd			.= " " . $scriptPath . " -qfc";
+					
+					//height and width are set inside the command so they survive sudo
+					$strCmd			.= " \"LINES=" . $height . " COLUMNS=" . $width . " " . $bashPath . "\"";
+					$strCmd			.= " /dev/null";
+					
+				} else {
+					
+					//setup python to spawn a new bash shell
+					$strCmd			.= " " . $pythonPath." -c";
+					$strCmd			.= " \"";
+					
+					//import the python os and pty packages
+					$strCmd				.= "import pty, os;";
+					
+					//set the height of the environment
+					$strCmd				.= " os.environ['LINES'] = '".$height."';";
+					
+					//set the width of the environment
+					$strCmd				.= " os.environ['COLUMNS'] = '".$width."';";
+					
+					//spawn bash as the new process
+					$strCmd				.= " pty.spawn(['" . $bashPath . "']);";
+					
+					$strCmd			.= "\"";
+				}
 				
 				//instruct the python shell to use our files and stdIn/stdOut/stdErr
 				$strCmd			.= " < " . $stdIn->getPathAsString();
@@ -356,7 +380,7 @@ class Initialization extends Processing
 				
 				//send all output to null
 				$strCmd	.= " > /dev/null 2>&1";
-
+				
 				//give me a shell!
 				exec($strCmd, $rData, $status);
 				if ($status != 0) {
@@ -405,12 +429,12 @@ class Initialization extends Processing
 					
 					$this->_basePipes	= new \MTM\Shells\Models\Shells\ProcessPipe();
 					$this->_basePipes->setPipes($stdIn, $stdOut, $stdErr)->setLock($lock);
-
+					
 				} catch (\Exception $e) {
 					$dirObj->delete();
 					throw $e;
 				}
-
+				
 			} else {
 				throw new \Exception("Not handled for OS type: '".$osTool->getType()."'", 1111);
 			}
